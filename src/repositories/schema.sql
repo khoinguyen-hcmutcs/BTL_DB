@@ -1,4 +1,4 @@
-CREATE DATABASE IF NOT EXISTS restaurant_db;
+CREATE DATABASE IF NOT EXISTS restaurant_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE restaurant_db;
 
 -- -----------------------------------------------------
@@ -24,10 +24,11 @@ CREATE TABLE NHAN_VIEN_SDT (
 
 -- -----------------------------------------------------
 -- QUAN_LY - con của NHAN_VIEN
+-- API: management_level is a string (e.g. chủ cửa hàng, quản lý ca)
 -- -----------------------------------------------------
 CREATE TABLE QUAN_LY (
   MaNV       INT PRIMARY KEY,
-  CapQuanLy  TINYINT NOT NULL DEFAULT 1,
+  CapQuanLy  VARCHAR(50) NOT NULL,
   CONSTRAINT fk_ql_nv FOREIGN KEY (MaNV)
     REFERENCES NHAN_VIEN (MaNV)
     ON DELETE CASCADE ON UPDATE CASCADE
@@ -35,11 +36,13 @@ CREATE TABLE QUAN_LY (
 
 -- -----------------------------------------------------
 -- KHU_VUC
+-- API: is_virtual flag. table_count is derived, not stored.
 -- -----------------------------------------------------
 CREATE TABLE KHU_VUC (
   MaKV       INT AUTO_INCREMENT PRIMARY KEY,
   TenKhuVuc  VARCHAR(100) NOT NULL,
   MaQuanLy   INT NOT NULL,
+  LaAo       BOOLEAN NOT NULL DEFAULT FALSE,
   CONSTRAINT fk_kv_ql FOREIGN KEY (MaQuanLy)
     REFERENCES QUAN_LY (MaNV)
     ON UPDATE CASCADE
@@ -47,11 +50,12 @@ CREATE TABLE KHU_VUC (
 
 -- -----------------------------------------------------
 -- BAN
+-- API: status is derived by the system from orders and payments.
 -- -----------------------------------------------------
 CREATE TABLE BAN (
   MaBan      INT AUTO_INCREMENT PRIMARY KEY,
   TenBan     VARCHAR(50) NOT NULL,
-  TrangThai  VARCHAR(20) NOT NULL, -- xem sét đặt DEFAULT
+  TrangThai  VARCHAR(20) NOT NULL DEFAULT 'TRONG',
   MaKV       INT NOT NULL,
   CONSTRAINT fk_ban_kv FOREIGN KEY (MaKV)
     REFERENCES KHU_VUC (MaKV)
@@ -68,16 +72,15 @@ CREATE TABLE NHOM_MON (
 
 -- -----------------------------------------------------
 -- MON_AN
+-- A side dish (mon kem) is a regular MON_AN with LaMonKem = TRUE. It is hidden from the
+-- main menu (WHERE LaMonKem = FALSE) and offered only through MON_AN_KEM.
 -- -----------------------------------------------------
 CREATE TABLE MON_AN (
   MaMon        INT AUTO_INCREMENT PRIMARY KEY,
-  TenMon       VARCHAR(150)  NOT NULL,
-  GiaNiemYet   DECIMAL(12,2) NOT NULL CHECK(GiaNiemYet >= 0),
-  TrangThai    VARCHAR(20)   NOT NULL, -- xem sét đặt DEFAULT
-  MaMonChinh   INT NULL,
-  CONSTRAINT fk_mon_monchinh FOREIGN KEY (MaMonChinh)
-    REFERENCES MON_AN (MaMon)
-    ON DELETE SET NULL ON UPDATE CASCADE
+  TenMon       VARCHAR(150) NOT NULL,
+  GiaNiemYet   BIGINT       NOT NULL CHECK (GiaNiemYet >= 0),
+  TrangThai    VARCHAR(20)  NOT NULL DEFAULT 'DANG_BAN',
+  LaMonKem     BOOLEAN      NOT NULL DEFAULT FALSE
 ) ENGINE=InnoDB;
 
 -- Many-to-many: group <-> menu item
@@ -93,15 +96,31 @@ CREATE TABLE NHOM_MON_MON_AN (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
+-- Many-to-many: item <-> the side dishes offered when it is selected (API: side_item_ids)
+-- Rules enforced by the application: MaMonKem must have LaMonKem = TRUE, and an item
+-- is not its own side dish (MySQL does not allow a CHECK on columns used in FK referential actions).
+CREATE TABLE MON_AN_KEM (
+  MaMonChinh  INT NOT NULL,
+  MaMonKem    INT NOT NULL,
+  PRIMARY KEY (MaMonChinh, MaMonKem),
+  CONSTRAINT fk_mak_chinh FOREIGN KEY (MaMonChinh)
+    REFERENCES MON_AN (MaMon)
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_mak_kem FOREIGN KEY (MaMonKem)
+    REFERENCES MON_AN (MaMon)
+    ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
 -- -----------------------------------------------------
 -- CA_LAM_VIEC
+-- Rule "one open shift per employee" is enforced by the application.
 -- -----------------------------------------------------
 CREATE TABLE CA_LAM_VIEC (
   MaCa        INT AUTO_INCREMENT PRIMARY KEY,
-  TienDauCa   DECIMAL(12,2) NOT NULL DEFAULT 0,
-  TrangThai   VARCHAR(20)   NOT NULL,  -- xem sét đặt DEFAULT
+  TienDauCa   BIGINT      NOT NULL DEFAULT 0 CHECK (TienDauCa >= 0),
+  TrangThai   VARCHAR(20) NOT NULL DEFAULT 'DANG_MO',
   MaNVMoCa    INT NOT NULL,
-  GioMo       DATETIME NOT NULL,
+  GioMo       DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   GioDong     DATETIME NULL,
   MaQLDuyet   INT NULL,
   CONSTRAINT fk_ca_nvmo FOREIGN KEY (MaNVMoCa)
@@ -114,7 +133,7 @@ CREATE TABLE CA_LAM_VIEC (
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------
--- PHUONG_THUC_TT
+-- PHUONG_THUC_TT - read-only list in the API, so it is seeded below
 -- -----------------------------------------------------
 CREATE TABLE PHUONG_THUC_TT (
   MaPT         INT AUTO_INCREMENT PRIMARY KEY,
@@ -123,19 +142,19 @@ CREATE TABLE PHUONG_THUC_TT (
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------
--- THANH_TOAN
+-- THANH_TOAN - log record, read-only after creation
 -- -----------------------------------------------------
 CREATE TABLE THANH_TOAN (
-  MaTT          INT AUTO_INCREMENT PRIMARY KEY,
-  ThoiDiem      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  SoTien        DECIMAL(12,2) NOT NULL CHECK(SoTien >= 0),
-  TrangThai     VARCHAR(20)   NOT NULL, -- xem sét đặt DEFAULT
-  TienKhachDua  DECIMAL(12,2) NULL,
-  TienThua      DECIMAL(12,2) NULL,
-  MaPT          INT NOT NULL,
+  MaTT       INT AUTO_INCREMENT PRIMARY KEY,
+  ThoiDiem   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  SoTien     BIGINT       NOT NULL CHECK (SoTien >= 0),
+  TrangThai  VARCHAR(20)  NOT NULL DEFAULT 'THANH_CONG',
+  GhiChu     VARCHAR(255) NULL,
+  MaPT       INT NOT NULL,
   CONSTRAINT fk_tt_pt FOREIGN KEY (MaPT)
     REFERENCES PHUONG_THUC_TT (MaPT)
-    ON UPDATE CASCADE
+    ON UPDATE CASCADE,
+  INDEX idx_tt_thoidiem (ThoiDiem)
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------
@@ -144,7 +163,7 @@ CREATE TABLE THANH_TOAN (
 CREATE TABLE DON_HANG (
   MaDon      INT AUTO_INCREMENT PRIMARY KEY,
   GioTao     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  TrangThai  VARCHAR(20)  NOT NULL, -- xem sét đặt DEFAULT
+  TrangThai  VARCHAR(20)  NOT NULL DEFAULT 'DANG_PHUC_VU',
   GhiChu     VARCHAR(255) NULL,
   MaCa       INT NOT NULL,
   MaNVLap    INT NOT NULL,
@@ -153,7 +172,8 @@ CREATE TABLE DON_HANG (
     ON UPDATE CASCADE,
   CONSTRAINT fk_don_nv FOREIGN KEY (MaNVLap)
     REFERENCES NHAN_VIEN (MaNV)
-    ON UPDATE CASCADE
+    ON UPDATE CASCADE,
+  INDEX idx_don_trangthai (TrangThai)
 ) ENGINE=InnoDB;
 
 -- DON_HANG <-> BAN
@@ -169,10 +189,14 @@ CREATE TABLE DUNG_BAN (
     ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- DON_HANG <-> MON_AN
+-- DON_HANG <-> MON_AN: order lines (API: items[]). Side dishes are ordinary lines here.
+-- Rule enforced by the application: a side dish line must be attached (MON_AN_KEM)
+-- to another item in the same order.
 CREATE TABLE DON_HANG_MON_AN (
-  MaDon  INT NOT NULL,
-  MaMon  INT NOT NULL,
+  MaDon    INT NOT NULL,
+  MaMon    INT NOT NULL,
+  SoLuong  INT    NOT NULL CHECK (SoLuong > 0),
+  DonGia   BIGINT NOT NULL CHECK (DonGia >= 0),
   PRIMARY KEY (MaDon, MaMon),
   CONSTRAINT fk_dhma_don FOREIGN KEY (MaDon)
     REFERENCES DON_HANG (MaDon)
@@ -183,17 +207,19 @@ CREATE TABLE DON_HANG_MON_AN (
 ) ENGINE=InnoDB;
 
 -- -----------------------------------------------------
--- HOA_DON - 1:1 DON_HANG
+-- HOA_DON - 1:1 DON_HANG, and at most one payment per invoice
+-- total is derived (sum of SoLuong * DonGia over DON_HANG_MON_AN), not stored.
+-- Payments are never deleted, so no ON DELETE SET NULL on MaTT.
 -- -----------------------------------------------------
 CREATE TABLE HOA_DON (
   MaDon        INT PRIMARY KEY,
   ThoiDiemLap  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  TrangThai    VARCHAR(20) NOT NULL, -- xem sét đặt DEFAULT
-  MaTT         INT NULL,
+  TrangThai    VARCHAR(20) NOT NULL DEFAULT 'CHUA_THANH_TOAN',
+  MaTT         INT NULL UNIQUE,
   CONSTRAINT fk_hd_don FOREIGN KEY (MaDon)
     REFERENCES DON_HANG (MaDon)
     ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_hd_tt FOREIGN KEY (MaTT)
     REFERENCES THANH_TOAN (MaTT)
-    ON DELETE SET NULL ON UPDATE CASCADE
+    ON UPDATE CASCADE
 ) ENGINE=InnoDB;

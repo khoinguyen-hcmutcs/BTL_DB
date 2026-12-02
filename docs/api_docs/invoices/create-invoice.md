@@ -69,7 +69,7 @@ None.
 | `order_id` | integer | ID of the order the invoice belongs to. An order has exactly one invoice |
 | `created_at` | string | Time the invoice was created, ISO 8601 |
 | `status` | string | Invoice status, e.g. `CHUA_THANH_TOAN` |
-| `total` | integer | Total amount to collect. A derived value, not stored: the sum of quantity × unit price over the item lines and side-dish lines of the order |
+| `total` | integer | Total amount to collect. A derived value, not stored: the sum of quantity × unit price over the lines of the order, side dishes included |
 | `payment_id` | integer \| null | ID of the payment, `null` if the invoice is not paid yet |
 
 #### Error Responses

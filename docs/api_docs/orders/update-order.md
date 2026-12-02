@@ -2,7 +2,7 @@
 
 ## Update Order
 
-Edit the note and the quantities of an order that is being served (`DANG_PHUC_VU`), before payment is confirmed. Only the note and the quantities of lines already in the order can be edited.
+Edit the note and the quantities of an order that is being served (`DANG_PHUC_VU`), before payment is confirmed. Only the note and the quantities of lines already in the order can be edited, side dishes included.
 
 ### Endpoint
 
@@ -40,9 +40,6 @@ None.
 | `items` | array of object | No | Quantities to change |
 | `items[].menu_item_id` | integer | Yes | ID of a menu item already in the order |
 | `items[].quantity` | integer | Yes | New quantity, greater than 0 |
-| `side_items` | array of object | No | Side-dish quantities to change |
-| `side_items[].line_no` | integer | Yes | Sequence number of a side-dish line already in the order |
-| `side_items[].quantity` | integer | Yes | New quantity, greater than 0 |
 
 **Example**
 
@@ -87,12 +84,9 @@ Returns the updated order.
       "menu_item_id": 1,
       "quantity": 3,
       "unit_price": 55000
-    }
-  ],
-  "side_items": [
+    },
     {
-      "line_no": 1,
-      "side_item_id": 5,
+      "menu_item_id": 5,
       "quantity": 2,
       "unit_price": 5000
     }
@@ -109,15 +103,10 @@ Returns the updated order.
 | `status` | string | Order status, e.g. `DANG_PHUC_VU` |
 | `note` | string | Order note |
 | `created_at` | string | Time the order was created, ISO 8601 |
-| `items` | array of object | Ordered menu items |
+| `items` | array of object | Order lines: the ordered menu items, side dishes included |
 | `items[].menu_item_id` | integer | ID of the menu item |
 | `items[].quantity` | integer | Quantity ordered, greater than 0 |
 | `items[].unit_price` | integer | Unit price of the item in this order |
-| `side_items` | array of object | Side-dish lines of the order |
-| `side_items[].line_no` | integer | Sequence number of the line within the order |
-| `side_items[].side_item_id` | integer | ID of the side-dish menu item |
-| `side_items[].quantity` | integer | Quantity, greater than 0 |
-| `side_items[].unit_price` | integer | Unit price of the side dish in this order |
 
 #### Error Responses
 

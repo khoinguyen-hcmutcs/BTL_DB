@@ -2,13 +2,13 @@
 
 ## Get Menu Items
 
-Get the list of menu items. Supports searching, filtering and sorting.
+Get the list of menu items. Supports searching, filtering and sorting. Side dishes are regular items hidden from the main menu: pass `is_side_dish=false` to get the main menu, and read `side_item_ids` of a selected item to get its side-dish options.
 
 ### Endpoint
 
 | Method | URL |
 |---|---|
-| `GET` | `{BASE_URL}/api/menu-items?search={search}&group_id={group_id}&status={status}&sort={sort}` |
+| `GET` | `{BASE_URL}/api/menu-items?search={search}&group_id={group_id}&status={status}&is_side_dish={is_side_dish}&sort={sort}` |
 
 Example base URL: `http://localhost:5000`
 
@@ -23,6 +23,7 @@ None.
 | `search` | string | No | Search keyword, e.g. `ga` |
 | `group_id` | integer | No | Return only items in this menu group |
 | `status` | string | No | Return only items with this status, e.g. `DANG_BAN` |
+| `is_side_dish` | boolean | No | `false` for the main menu only, `true` for side dishes only |
 | `sort` | string | No | Sort field, e.g. `name` |
 
 ### Request
@@ -58,6 +59,7 @@ None.
     "group_ids": [
       1
     ],
+    "is_side_dish": false,
     "side_item_ids": [
       5,
       6
@@ -73,7 +75,8 @@ None.
 | `price` | integer | List price of the item |
 | `status` | string | Sale status, e.g. `DANG_BAN` |
 | `group_ids` | array of integer | IDs of the menu groups the item belongs to (at least one) |
-| `side_item_ids` | array of integer | IDs of the menu items that can be chosen as side dishes of this item. Empty if the item has no side dishes |
+| `is_side_dish` | boolean | `true` for a side dish: a regular menu item that is hidden from the main menu and offered only when an item it is attached to is selected |
+| `side_item_ids` | array of integer | IDs of the side dishes attached to this item, offered as options when this item is selected. Empty if there are none |
 
 #### Error Responses
 

@@ -4,16 +4,18 @@ Example base URL: `http://localhost:5000`
 
 Error responses use the body `{ "message": "string" }`. The HTTP status code tells the client what kind of error it is.
 
+The API follows the system description in the report (sections 1.2 and 2). The constraints in section 3 are used only where they refer to things the description defines. See `CHANGES.md` for what changed and the open points.
+
 ## Data model used by the API
 
 | Resource | Entities and attributes in the system description |
 |---|---|
 | auth, employees, managers | Account: unique employee ID, one-way password hash, full name (last name + first name). Staff: hire date. Manager: management level, and every function of a staff member. An employee can have several phone numbers |
 | shifts | Shift ID, open time, close time, opening cash, status. Opened by one employee, optionally confirmed by a manager |
-| menu-items | Item ID, name, list price, sale status. Belongs to at least one group. Side-dish configuration: a main item can have many side dishes, and a side dish can serve many main items |
+| menu-items | Item ID, name, list price, sale status, side-dish flag. Belongs to at least one group. A side dish is a regular item hidden from the main menu; a main item can have many side dishes attached, and a side dish can be attached to many items |
 | menu-groups | Group ID, name |
 | areas, tables | Area: ID, name, one manager, virtual flag, table count (derived). Table: ID, name, one area, service status (derived from orders and payments) |
-| orders | Order ID, creation time, status, note, one employee, one shift, one or more tables. Item lines (quantity, unit price at order time) and side-dish lines (sequence number, side item, quantity, unit price) |
+| orders | Order ID, creation time, status, note, one employee, one shift, one or more tables. Item lines (quantity, unit price at order time); side dishes are ordinary item lines |
 | invoices | One invoice per order: issue time, status, total (derived from quantity and unit price) |
 | payments, payment-methods | Method: ID, name, online flag, read-only list. Payment: a log record that is read-only after creation, the receipt shown to the customer and the basis of revenue: ID, time, amount, status, method, optional note with transaction information. One method per invoice |
 | reports | Revenue is calculated from the payments of the invoices of the orders, per shift and per day. No entity of its own |
@@ -30,7 +32,7 @@ Error responses use the body `{ "message": "string" }`. The HTTP status code tel
 
 | Method | URL | Description | Doc |
 |---|---|---|---|
-| `GET` | `/api/menu-items?search={search}&group_id={group_id}&status={status}&sort={sort}` | List, search, filter and sort menu items | [get-menu-items.md](menu-items/get-menu-items.md) |
+| `GET` | `/api/menu-items?search={search}&group_id={group_id}&status={status}&is_side_dish={is_side_dish}&sort={sort}` | List, search, filter and sort menu items | [get-menu-items.md](menu-items/get-menu-items.md) |
 | `POST` | `/api/menu-items` | Add a menu item | [create-menu-item.md](menu-items/create-menu-item.md) |
 | `PATCH` | `/api/menu-items/{id}` | Edit a menu item | [update-menu-item.md](menu-items/update-menu-item.md) |
 | `DELETE` | `/api/menu-items/{id}` | Delete a menu item | [delete-menu-item.md](menu-items/delete-menu-item.md) |
