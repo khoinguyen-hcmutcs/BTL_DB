@@ -1,0 +1,26 @@
+body { background: #f3f6f6; color: #263d46; }
+.brand-bg { background: #15333b; }
+.btn-success { --bs-btn-bg: #176c61; --bs-btn-border-color: #176c61; }
+.sidebar { width: 235px; min-height: 100vh; position: sticky; top: 0; height: 100vh; }
+.sidebar .nav-link { color: #c5d6da; text-align: left; }
+.sidebar .nav-link.active { background: #28565b; color: white; }
+.workspace { min-width: 0; }
+.login-box { max-width: 390px; }
+.table { min-width: 610px; }
+.status-busy { background: #fff0e6; color: #99551e; }
+.table-busy { background: #fffdfb; border-color: #ecd1b6; }
+.table-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: .5rem; }
+.seat-free { background: #d5efeb; color: #145c55; }
+.seat-busy { background: #e8ecff; color: #343f69; }
+.seat-selected { outline: 3px solid #b45309; }
+.seat-free:hover, .seat-busy:hover { background: #e0ece9; }
+dialog { border: 0; border-radius: 1rem; padding: 0; width: min(580px, calc(100vw - 24px)); max-height: 90vh; }
+dialog::backdrop { background: #152830a3; }
+dialog.order-dialog { width: min(980px, calc(100vw - 24px)); }
+.order-pane { max-height: 70vh; overflow: auto; }
+@media (max-width: 767px) {
+  .sidebar { width: 100%; height: auto; min-height: 0; position: static; }
+  .sidebar .nav { flex-direction: row !important; overflow: auto; flex-wrap: nowrap; }
+  .sidebar .nav-link { white-space: nowrap; }
+  .order-pane { max-height: none; }
+}
