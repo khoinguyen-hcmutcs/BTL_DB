@@ -5,6 +5,8 @@ from werkzeug.exceptions import HTTPException
 from utils import SkippableSessionInterface, error_response
 from controllers import all_blueprints
 
+import os
+
 BASE_DIR = Path(__file__).resolve().parents[2]
 STATIC_DIR = BASE_DIR / "static"
 
@@ -16,10 +18,10 @@ def create_app() -> Flask:
         static_url_path='/static',
     )
 
-    # new key every startup to force new login, unreliable
-    # app.config["SECRET_KEY"] = os.urandom(32) 
-    # app.config["SESSION_COOKIE_HTTPONLY"] = True
-    # app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    # Create a stable SECRET_KEY so sessions persist across multiple requests.
+    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", "dev-secret-key-change-in-prod")
+    app.config["SESSION_COOKIE_HTTPONLY"] = True
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
     app.session_interface = SkippableSessionInterface()
 

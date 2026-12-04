@@ -1,6 +1,7 @@
 from flask import Blueprint, jsonify, session
 
 from controllers.validation import PASSWORD_MAX_LENGTH, identifier, parse_body, string
+from services import get_services
 from utils import error_response
 
 auth_bp = Blueprint('auth_bp', __name__, url_prefix='/api/auth/')
@@ -25,8 +26,11 @@ def login():
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().auth.login(data["employee_id"], data["password"])
-    #   401 if the employee ID or the password is incorrect
+    assert data is not None
+    user, err = get_services().auth.login(data["employee_id"], data["password"])
+    if err:
+        return error_response(err, 401)     # 401: Unauthorized
+    
     user = dict(EXAMPLE_USER)
 
     session["user_id"] = user["employee_id"]
@@ -41,7 +45,11 @@ def get_current_user():
     if "user_id" not in session:
         return error_response("Not logged in", 401)
 
-    # TODO: call get_services().auth.get_user(session["user_id"])
+    user, err = get_services().auth.get_user(session["user_id"])
+    if err:
+        session.clear()
+        return error_response(err, 401)
+    
     return jsonify(EXAMPLE_USER), 200
 
 
