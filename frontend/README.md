@@ -1,4 +1,14 @@
-# Frontend – các trang 1 đến 5
+# Frontend (bản gộp của `frontend/` và `static/`)
+
+Bản này là **bản FE duy nhất**, gộp từ hai thư mục FE trước đó. Các điểm lấy từ bản `static/`: khi sửa đơn chỉ hiện bàn của đơn đó, `PATCH` đơn chỉ gửi các dòng đổi số lượng, nút giảm bị khóa ở số lượng 1, tên món đã xóa hiện `Món #id`, đường dẫn tương đối trong `index.html`. Các phần còn lại của `static/` đã có sẵn trong bản này. Sau khi cả nhóm đồng ý, có thể xóa thư mục `static/` cũ.
+
+## Việc còn lại phía FE
+
+- Chạy `npm install`, `npm run dev`, `npm run build` và bấm qua các màn để kiểm chứng trên trình duyệt (chưa làm được trong môi trường soạn).
+- Khi BE chốt giá trị trạng thái (món ngừng bán, đơn và hóa đơn đã thanh toán, trạng thái bàn khác `TRONG`), chỉnh các hằng số trong `Workspace.vue` và `InvoicesPage.vue`.
+- Khi BE có endpoint cho thủ tục hoặc hàm thống kê (yêu cầu 3.3 của đề), thêm màn tương ứng vào `ReportsPage.vue`.
+- Sắp xếp món: hiện chỉ gửi `sort=name`, các kiểu khác xử lý ở FE, chờ BE chốt danh sách giá trị.
+- Realtime (polling 5 giây hoặc SSE) cho sơ đồ bàn: tùy chọn.
 
 Phần FE gồm đăng nhập, quản lý món ăn, nhóm món, khu vực và bàn, đơn hàng.
 
