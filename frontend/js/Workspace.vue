@@ -70,7 +70,7 @@ const error = ref('')
 const saving = ref(false)
 const itemPrice = item => item.unit_price ?? byId(state.menu, item.menu_item_id)?.price ?? 0
 const cartTotal = computed(() => (editor.value?.form.items || []).reduce((sum, item) => sum + itemPrice(item) * item.quantity, 0))
-const availableTables = computed(() => state.tables.filter(t => t.status === 'TRONG' || byId(state.orders, editor.value?.id)?.table_ids.includes(t.id)))
+const availableTables = computed(() => state.tables.filter(t => editor.value?.id ? byId(state.orders, editor.value.id)?.table_ids.includes(t.id) : t.status === 'TRONG'))
 
 function handleError(err, inEditor = false) {
   if (err.status === 401) {
@@ -172,7 +172,12 @@ async function save(goPayment = false) {
   if (type === 'order') {
     payload.table_ids = [...form.table_ids]
     payload.items = form.items.map(({ menu_item_id, quantity }) => ({ menu_item_id, quantity }))
-    if (id) { delete payload.shift_id; delete payload.table_ids } // PATCH đơn chỉ nhận note và items
+    if (id) { // PATCH đơn chỉ nhận note và các dòng có số lượng thay đổi
+      delete payload.shift_id; delete payload.table_ids
+      const original = byId(state.orders, id)
+      payload.items = payload.items.filter(i => original?.items.find(x => x.menu_item_id === i.menu_item_id)?.quantity !== i.quantity)
+      if (!payload.items.length) delete payload.items
+    }
   }
   saving.value = true
   error.value = ''
@@ -354,7 +359,7 @@ async function removeItem(type, id) {
             </div>
             <div class="col-md-5 bg-light border-start p-3 order-pane d-flex flex-column">
               <h3 class="h6">Giỏ hàng</h3><p v-if="!editor.form.items.length" class="small text-secondary">Chưa chọn món nào.</p>
-              <div v-for="i in editor.form.items" :key="i.menu_item_id" class="border-bottom py-2"><b class="small">{{ nameOf(state.menu, i.menu_item_id, 'Món đã xóa') }}</b><div class="d-flex align-items-center justify-content-between gap-2 mt-1"><div class="d-flex align-items-center gap-2"><button class="btn btn-sm btn-outline-secondary" type="button" aria-label="Giảm số lượng" @click="changeItem(i.menu_item_id, -1)">−</button>{{ i.quantity }}<button class="btn btn-sm btn-outline-secondary" type="button" aria-label="Tăng số lượng" :disabled="byId(state.menu, i.menu_item_id)?.status !== 'DANG_BAN'" @click="changeItem(i.menu_item_id, 1)">＋</button></div><b>{{ money(itemPrice(i) * i.quantity) }}</b></div></div>
+              <div v-for="i in editor.form.items" :key="i.menu_item_id" class="border-bottom py-2"><b class="small">{{ nameOf(state.menu, i.menu_item_id, `Món #${i.menu_item_id}`) }}</b><div class="d-flex align-items-center justify-content-between gap-2 mt-1"><div class="d-flex align-items-center gap-2"><button class="btn btn-sm btn-outline-secondary" type="button" aria-label="Giảm số lượng" :disabled="!!editor.id && i.quantity <= 1" @click="changeItem(i.menu_item_id, -1)">−</button>{{ i.quantity }}<button class="btn btn-sm btn-outline-secondary" type="button" aria-label="Tăng số lượng" :disabled="byId(state.menu, i.menu_item_id)?.status !== 'DANG_BAN'" @click="changeItem(i.menu_item_id, 1)">＋</button></div><b>{{ money(itemPrice(i) * i.quantity) }}</b></div></div>
               <label for="order-note" class="form-label mt-3">Ghi chú đơn hàng</label><textarea v-model="editor.form.note" id="order-note" maxlength="255" class="form-control" rows="2" placeholder="Ví dụ: ít hành..."></textarea>
               <div class="mt-auto pt-3"><div class="d-flex justify-content-between border-top pt-3 fw-bold">Tạm tính <span>{{ money(cartTotal) }}</span></div><div v-if="error" class="alert alert-danger mt-3 mb-0" role="alert">{{ error }}</div><button class="btn btn-success w-100 mt-3" :disabled="saving">Lưu đơn</button><button v-if="router.hasRoute('payment')" type="button" class="btn btn-outline-secondary w-100 mt-2" :disabled="saving" @click="save(true)">Lập hóa đơn</button></div>
             </div>

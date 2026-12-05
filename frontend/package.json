@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite --port 5173",
     "dev:api": "vite --port 5173 --mode api",
-    "build": "vite build",
+    "build": "vite build --mode api",
+    "build:demo": "vite build --outDir dist-demo --emptyOutDir",
     "preview": "vite preview"
   },
   "dependencies": {
