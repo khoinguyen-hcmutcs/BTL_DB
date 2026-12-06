@@ -1,15 +1,33 @@
-"""Kết nối MySQL và gọi stored procedure bằng PyMySQL.
+"""
+Database access shared by all repositories (PyMySQL).
 
-Thông tin kết nối mặc định khớp với docker-compose.yml (root, không mật khẩu,
-cổng 3306, database restaurant_db). Có thể ghi đè bằng file .env:
+Connection settings default to docker-compose.yml (root, no password, port 3306,
+database restaurant_db). They can be overridden in a .env file:
 
     DB_HOST=127.0.0.1
     DB_PORT=3306
     DB_USER=root
     DB_PASSWORD=
     DB_NAME=restaurant_db
-"""
 
+Errors
+------
+Repositories raise a RepositoryError subclass. Each one carries the HTTP status the
+API docs use for that case, so a service can turn it into a response directly:
+
+    try:
+        area = areas_repository.create_area(**data)
+    except RepositoryError as e:
+        return None, (e.message, e.status)
+
+- InvalidDataError -> 400   (bad data, unknown manager, area, group, side dish...)
+- NotFoundError    -> 404   (the row does not exist)
+- ConflictError    -> 409   (the row is still in use and cannot be deleted)
+- RepositoryError  -> 500   (anything else, e.g. MySQL is not running)
+
+Stored procedures report these cases with SIGNAL ... SET MYSQL_ERRNO = 32400 / 32404 / 32409.
+"""
+from contextlib import contextmanager
 import os
 
 import pymysql
@@ -28,106 +46,100 @@ DB_CONFIG = {
     "autocommit": False,
 }
 
-# Thông báo cho các lỗi MySQL thường gặp (mã lỗi -> nội dung).
-# Lỗi do thủ tục tự SIGNAL (mã 1644, SQLSTATE 45000) giữ nguyên thông báo
-# mà thủ tục đã viết, vì thông báo đó đã chỉ rõ lỗi cụ thể.
-_THONG_BAO_LOI = {
-    1062: "Dữ liệu bị trùng khóa chính hoặc giá trị duy nhất",
-    1264: "Giá trị vượt quá phạm vi cho phép của cột",
-    1292: "Giá trị ngày giờ hoặc số không đúng định dạng",
-    1305: "Thủ tục chưa được tạo trong database",
-    1318: "Số lượng tham số truyền vào thủ tục không đúng",
-    1366: "Giá trị không đúng kiểu dữ liệu của cột",
-    1406: "Chuỗi nhập vào dài hơn độ dài cho phép của cột",
-    1451: "Không thể xóa/sửa vì dữ liệu đang được bảng khác tham chiếu",
-    1452: "Giá trị khóa ngoại không tồn tại ở bảng được tham chiếu",
-    2003: "Không kết nối được tới MySQL (kiểm tra Docker đã chạy chưa)",
-    3819: "Dữ liệu vi phạm ràng buộc CHECK",
+
+class RepositoryError(Exception):
+    """Base error. `message` is safe to show to the user, `status` is the HTTP status."""
+    status = 500
+
+    def __init__(self, message, detail=None):
+        super().__init__(message)
+        self.message = message
+        self.detail = detail    # original MySQL error, for debugging
+
+
+class InvalidDataError(RepositoryError):
+    status = 400
+
+
+class NotFoundError(RepositoryError):
+    status = 404
+
+
+class ConflictError(RepositoryError):
+    status = 409
+
+
+# MYSQL_ERRNO set by our procedures -> error class
+_PROCEDURE_ERRORS = {
+    32400: InvalidDataError,
+    32404: NotFoundError,
+    32409: ConflictError,
+}
+
+# Common MySQL errors that mean the data is invalid
+_MYSQL_INVALID_DATA = {
+    1048: "A required value is missing",
+    1062: "Duplicate value",
+    1264: "A value is out of range",
+    1366: "A value has the wrong type",
+    1406: "A value is too long",
+    1452: "A referenced row does not exist",
+    3819: "A value breaks a CHECK constraint",
 }
 
 
-class RepositoryError(Exception):
-    """Lỗi trả về cho tầng ứng dụng.
-
-    - message: thông báo để hiển thị cho người dùng
-    - code: mã lỗi MySQL gốc (vd 1644 là lỗi do thủ tục SIGNAL)
-    - detail: thông báo gốc của MySQL, dùng khi cần debug
-    """
-
-    def __init__(self, message, code=None, detail=None):
-        super().__init__(message)
-        self.message = message
-        self.code = code
-        self.detail = detail
-
-
-def get_connection():
-    """Mở một kết nối mới tới database."""
-    return pymysql.connect(**DB_CONFIG)
-
-
-def _chuyen_loi(err):
-    """Đổi lỗi PyMySQL thành RepositoryError có thông báo dễ hiểu."""
+def _to_repository_error(err):
     code = err.args[0] if err.args else None
     detail = err.args[1] if len(err.args) > 1 else str(err)
 
-    if code == 1644:  # SIGNAL SQLSTATE '45000' trong thủ tục / trigger
-        return RepositoryError(detail, code, detail)
+    if code in _PROCEDURE_ERRORS:
+        return _PROCEDURE_ERRORS[code](detail, detail)
+    if code in _MYSQL_INVALID_DATA:
+        return InvalidDataError(_MYSQL_INVALID_DATA[code], detail)
+    if code == 1451:
+        return ConflictError("The row is still in use", detail)
+    if code == 2003:
+        return RepositoryError("Cannot connect to the database", detail)
+    return RepositoryError("Internal server error", detail)
 
-    message = _THONG_BAO_LOI.get(code, "Lỗi database")
-    return RepositoryError(f"{message}: {detail}", code, detail)
+
+def get_connection():
+    """Open a new connection. Prefer `transaction()`."""
+    try:
+        return pymysql.connect(**DB_CONFIG)
+    except pymysql.MySQLError as err:
+        raise _to_repository_error(err) from err
 
 
-def call_procedure(name, args=()):
-    """Gọi stored procedure `name` với danh sách tham số `args`.
-
-    Trả về list các dòng (dict) của result set đầu tiên, hoặc [] nếu
-    thủ tục không SELECT gì. Thành công thì commit, lỗi thì rollback và
-    ném RepositoryError.
+@contextmanager
+def transaction():
     """
-    try:
-        conn = get_connection()
-    except pymysql.MySQLError as err:
-        raise _chuyen_loi(err) from err
+    Give a cursor inside one transaction: commit at the end, rollback on any error.
+    MySQL errors are turned into RepositoryError.
 
+        with transaction() as cur:
+            cur.execute("SELECT ...", (value,))
+            rows = cur.fetchall()
+    """
+    conn = get_connection()
     try:
         with conn.cursor() as cur:
-            cur.callproc(name, args)
-            rows = list(cur.fetchall())
-            while cur.nextset():  # đọc hết các result set còn lại
-                pass
+            yield cur
         conn.commit()
-        return rows
     except pymysql.MySQLError as err:
         conn.rollback()
-        raise _chuyen_loi(err) from err
+        raise _to_repository_error(err) from err
+    except BaseException:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
 
-def run_query(sql, args=(), *, fetch="all", commit=False):
-    """Run one parameterized query; `fetch` is all, one, lastrowid, or rowcount."""
-    try:
-        conn = get_connection()
-    except pymysql.MySQLError as err:
-        raise _chuyen_loi(err) from err
-
-    try:
-        with conn.cursor() as cur:
-            cur.execute(sql, args)
-            if fetch == "one":
-                result = cur.fetchone()
-            elif fetch == "lastrowid":
-                result = cur.lastrowid
-            elif fetch == "rowcount":
-                result = cur.rowcount
-            else:
-                result = list(cur.fetchall())
-        if commit:
-            conn.commit()
-        return result
-    except pymysql.MySQLError as err:
-        conn.rollback()
-        raise _chuyen_loi(err) from err
-    finally:
-        conn.close()
+def call_procedure(cur, name, args=()):
+    """Call a stored procedure and return the rows of its first result set ([] if none)."""
+    cur.callproc(name, args)
+    rows = list(cur.fetchall())
+    while cur.nextset():    # read the remaining result sets so the connection stays usable
+        pass
+    return rows
