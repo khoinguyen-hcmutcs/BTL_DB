@@ -1,3 +1,4 @@
+SET NAMES utf8mb4;
 CREATE DATABASE IF NOT EXISTS restaurant_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE restaurant_db;
 
@@ -223,3 +224,267 @@ CREATE TABLE HOA_DON (
     REFERENCES THANH_TOAN (MaTT)
     ON UPDATE CASCADE
 ) ENGINE=InnoDB;
+
+-- =====================================================
+-- STORED PROCEDURES - MON_AN (cau 2.1 va 2.3)
+-- Ma loi tu dinh nghia (MYSQL_ERRNO), tang Python doi sang ma HTTP:
+--   32400 = du lieu khong hop le (400)
+--   32404 = khong tim thay (404)
+--   32409 = dang duoc su dung, khong the xoa (409)
+-- group_ids va side_item_ids truyen vao dang chuoi JSON, vd '[1, 3]'.
+-- =====================================================
+DELIMITER $$
+
+-- Kiem tra du lieu chung cho them va sua mon.
+-- p_ma_mon = NULL khi them moi.
+CREATE PROCEDURE kiem_tra_mon(
+  IN p_ma_mon     INT,
+  IN p_ten        VARCHAR(255),
+  IN p_gia        BIGINT,
+  IN p_trangthai  VARCHAR(50),
+  IN p_nhom_json  JSON,
+  IN p_la_mon_kem BOOLEAN,
+  IN p_kem_json   JSON
+)
+BEGIN
+  DECLARE v_so_luong INT;
+  DECLARE v_so_khac  INT;
+
+  -- Ten mon
+  IF p_ten IS NULL OR TRIM(p_ten) = '' THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'name must not be empty';
+  END IF;
+  IF CHAR_LENGTH(TRIM(p_ten)) > 150 THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'name must be at most 150 characters';
+  END IF;
+
+  -- Gia niem yet
+  IF p_gia IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'price is required';
+  END IF;
+  IF p_gia < 0 THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'price must not be negative';
+  END IF;
+
+  -- Trang thai kinh doanh
+  IF p_trangthai IS NULL OR p_trangthai NOT IN ('DANG_BAN', 'NGUNG_BAN') THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'status must be one of: DANG_BAN, NGUNG_BAN';
+  END IF;
+
+  IF p_la_mon_kem IS NULL THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'is_side_dish is required';
+  END IF;
+
+  -- Nhom mon: mang so nguyen, khong rong, khong trung, phai ton tai
+  IF p_nhom_json IS NULL OR JSON_TYPE(p_nhom_json) <> 'ARRAY' THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'group_ids must be an array';
+  END IF;
+  IF JSON_LENGTH(p_nhom_json) = 0 THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'A menu item must belong to at least one menu group';
+  END IF;
+  IF EXISTS (SELECT 1 FROM JSON_TABLE(p_nhom_json, '$[*]' COLUMNS (v JSON PATH '$')) j
+             WHERE JSON_TYPE(j.v) NOT IN ('INTEGER', 'UNSIGNED INTEGER')) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'group_ids must contain only integers';
+  END IF;
+  SELECT COUNT(*), COUNT(DISTINCT j.id) INTO v_so_luong, v_so_khac
+    FROM JSON_TABLE(p_nhom_json, '$[*]' COLUMNS (id INT PATH '$')) j;
+  IF v_so_luong <> v_so_khac THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'group_ids must not contain duplicates';
+  END IF;
+  IF EXISTS (SELECT 1 FROM JSON_TABLE(p_nhom_json, '$[*]' COLUMNS (id INT PATH '$')) j
+             LEFT JOIN NHOM_MON n ON n.MaNhom = j.id
+             WHERE n.MaNhom IS NULL) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'A menu group in group_ids does not exist';
+  END IF;
+
+  -- Mon kem: mang so nguyen, khong trung, ton tai, la mon kem, khong phai chinh no
+  IF p_kem_json IS NULL OR JSON_TYPE(p_kem_json) <> 'ARRAY' THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'side_item_ids must be an array';
+  END IF;
+  IF EXISTS (SELECT 1 FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (v JSON PATH '$')) j
+             WHERE JSON_TYPE(j.v) NOT IN ('INTEGER', 'UNSIGNED INTEGER')) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'side_item_ids must contain only integers';
+  END IF;
+  SELECT COUNT(*), COUNT(DISTINCT j.id) INTO v_so_luong, v_so_khac
+    FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (id INT PATH '$')) j;
+  IF v_so_luong <> v_so_khac THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'side_item_ids must not contain duplicates';
+  END IF;
+  IF p_ma_mon IS NOT NULL AND EXISTS (
+       SELECT 1 FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (id INT PATH '$')) j
+       WHERE j.id = p_ma_mon) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'An item cannot be its own side dish';
+  END IF;
+  IF EXISTS (SELECT 1 FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (id INT PATH '$')) j
+             LEFT JOIN MON_AN m ON m.MaMon = j.id
+             WHERE m.MaMon IS NULL) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'A side dish in side_item_ids does not exist';
+  END IF;
+  IF EXISTS (SELECT 1 FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (id INT PATH '$')) j
+             JOIN MON_AN m ON m.MaMon = j.id
+             WHERE m.LaMonKem = FALSE) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'An item in side_item_ids is not a side dish';
+  END IF;
+
+  -- Mon dang duoc gan lam mon kem cho mon khac thi khong duoc bo co mon kem
+  IF p_ma_mon IS NOT NULL AND p_la_mon_kem = FALSE AND EXISTS (
+       SELECT 1 FROM MON_AN_KEM WHERE MaMonKem = p_ma_mon) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'This item is attached as a side dish to other items, so is_side_dish must stay true';
+  END IF;
+END$$
+
+-- 2.1 Them mon. Tra ve 1 dong: id cua mon moi.
+CREATE PROCEDURE them_mon(
+  IN p_ten        VARCHAR(255),
+  IN p_gia        BIGINT,
+  IN p_trangthai  VARCHAR(50),
+  IN p_nhom_json  JSON,
+  IN p_la_mon_kem BOOLEAN,
+  IN p_kem_json   JSON
+)
+BEGIN
+  DECLARE v_ma_mon INT;
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  CALL kiem_tra_mon(NULL, p_ten, p_gia, p_trangthai, p_nhom_json, p_la_mon_kem, p_kem_json);
+
+  START TRANSACTION;
+  INSERT INTO MON_AN (TenMon, GiaNiemYet, TrangThai, LaMonKem)
+  VALUES (TRIM(p_ten), p_gia, p_trangthai, p_la_mon_kem);
+  SET v_ma_mon = LAST_INSERT_ID();
+
+  INSERT INTO NHOM_MON_MON_AN (MaNhom, MaMon)
+  SELECT j.id, v_ma_mon FROM JSON_TABLE(p_nhom_json, '$[*]' COLUMNS (id INT PATH '$')) j;
+
+  INSERT INTO MON_AN_KEM (MaMonChinh, MaMonKem)
+  SELECT v_ma_mon, j.id FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (id INT PATH '$')) j;
+  COMMIT;
+
+  SELECT v_ma_mon AS id;
+END$$
+
+-- 2.1 Sua mon: thay toan bo thong tin, danh sach nhom va danh sach mon kem.
+CREATE PROCEDURE sua_mon(
+  IN p_ma_mon     INT,
+  IN p_ten        VARCHAR(255),
+  IN p_gia        BIGINT,
+  IN p_trangthai  VARCHAR(50),
+  IN p_nhom_json  JSON,
+  IN p_la_mon_kem BOOLEAN,
+  IN p_kem_json   JSON
+)
+BEGIN
+  DECLARE EXIT HANDLER FOR SQLEXCEPTION
+  BEGIN
+    ROLLBACK;
+    RESIGNAL;
+  END;
+
+  IF p_ma_mon IS NULL OR NOT EXISTS (SELECT 1 FROM MON_AN WHERE MaMon = p_ma_mon) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32404,
+      MESSAGE_TEXT = 'Menu item not found';
+  END IF;
+
+  CALL kiem_tra_mon(p_ma_mon, p_ten, p_gia, p_trangthai, p_nhom_json, p_la_mon_kem, p_kem_json);
+
+  START TRANSACTION;
+  UPDATE MON_AN
+     SET TenMon = TRIM(p_ten), GiaNiemYet = p_gia,
+         TrangThai = p_trangthai, LaMonKem = p_la_mon_kem
+   WHERE MaMon = p_ma_mon;
+
+  DELETE FROM NHOM_MON_MON_AN WHERE MaMon = p_ma_mon;
+  INSERT INTO NHOM_MON_MON_AN (MaNhom, MaMon)
+  SELECT j.id, p_ma_mon FROM JSON_TABLE(p_nhom_json, '$[*]' COLUMNS (id INT PATH '$')) j;
+
+  DELETE FROM MON_AN_KEM WHERE MaMonChinh = p_ma_mon;
+  INSERT INTO MON_AN_KEM (MaMonChinh, MaMonKem)
+  SELECT p_ma_mon, j.id FROM JSON_TABLE(p_kem_json, '$[*]' COLUMNS (id INT PATH '$')) j;
+  COMMIT;
+END$$
+
+-- 2.1 Xoa mon.
+-- Duoc xoa: mon nhap sai hoac khong con kinh doanh va chua tung duoc goi.
+-- Khong duoc xoa: mon da nam trong don hang (giu lich su don, hoa don, doanh thu);
+-- khi do chuyen trang thai sang NGUNG_BAN thay vi xoa.
+-- Lien ket nhom mon va mon kem tu xoa theo ON DELETE CASCADE.
+CREATE PROCEDURE xoa_mon(IN p_ma_mon INT)
+BEGIN
+  IF p_ma_mon IS NULL OR NOT EXISTS (SELECT 1 FROM MON_AN WHERE MaMon = p_ma_mon) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32404,
+      MESSAGE_TEXT = 'Menu item not found';
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM DON_HANG_MON_AN WHERE MaMon = p_ma_mon) THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32409,
+      MESSAGE_TEXT = 'Menu item is still in use';
+  END IF;
+
+  DELETE FROM MON_AN WHERE MaMon = p_ma_mon;
+END$$
+
+-- 2.3 Tim kiem, loc va sap xep mon an (MON_AN, NHOM_MON_MON_AN, MON_AN_KEM).
+-- Tham so NULL = khong loc. p_sap_xep: name, -name, price, -price, id, -id
+-- (dau '-' la giam dan). group_ids / side_item_ids tra ve dang chuoi '1,3'.
+CREATE PROCEDURE tim_mon(
+  IN p_tu_khoa    VARCHAR(150),
+  IN p_ma_nhom    INT,
+  IN p_trangthai  VARCHAR(20),
+  IN p_la_mon_kem BOOLEAN,
+  IN p_sap_xep    VARCHAR(20)
+)
+BEGIN
+  IF p_sap_xep IS NOT NULL
+     AND p_sap_xep NOT IN ('name', '-name', 'price', '-price', 'id', '-id') THEN
+    SIGNAL SQLSTATE '45000' SET MYSQL_ERRNO = 32400,
+      MESSAGE_TEXT = 'sort must be one of: name, -name, price, -price, id, -id';
+  END IF;
+
+  SELECT m.MaMon      AS id,
+         m.TenMon     AS name,
+         m.GiaNiemYet AS price,
+         m.TrangThai  AS status,
+         m.LaMonKem   AS is_side_dish,
+         (SELECT GROUP_CONCAT(g.MaNhom ORDER BY g.MaNhom)
+            FROM NHOM_MON_MON_AN g WHERE g.MaMon = m.MaMon) AS group_ids,
+         (SELECT GROUP_CONCAT(k.MaMonKem ORDER BY k.MaMonKem)
+            FROM MON_AN_KEM k WHERE k.MaMonChinh = m.MaMon) AS side_item_ids
+    FROM MON_AN m
+   WHERE (p_tu_khoa IS NULL OR m.TenMon LIKE CONCAT('%', TRIM(p_tu_khoa), '%'))
+     AND (p_ma_nhom IS NULL OR EXISTS (
+            SELECT 1 FROM NHOM_MON_MON_AN g
+             WHERE g.MaMon = m.MaMon AND g.MaNhom = p_ma_nhom))
+     AND (p_trangthai IS NULL OR m.TrangThai = p_trangthai)
+     AND (p_la_mon_kem IS NULL OR m.LaMonKem = p_la_mon_kem)
+   ORDER BY
+     CASE WHEN p_sap_xep = 'name'   THEN m.TenMon     END ASC,
+     CASE WHEN p_sap_xep = '-name'  THEN m.TenMon     END DESC,
+     CASE WHEN p_sap_xep = 'price'  THEN m.GiaNiemYet END ASC,
+     CASE WHEN p_sap_xep = '-price' THEN m.GiaNiemYet END DESC,
+     CASE WHEN p_sap_xep = '-id'    THEN m.MaMon      END DESC,
+     m.MaMon ASC;
+END$$
+
+DELIMITER ;
