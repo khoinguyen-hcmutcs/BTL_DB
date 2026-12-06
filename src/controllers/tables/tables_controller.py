@@ -1,16 +1,12 @@
 from flask import Blueprint, jsonify
 
 from controllers.validation import identifier, parse_body, parse_query, path_id, string
+from repositories.db import RepositoryError
+from services import get_services
+from services.catalog_service import CatalogError, database_error
 from utils import error_response
 
 tables_bp = Blueprint('tables_bp', __name__, url_prefix='/api/tables')
-
-EXAMPLE_TABLE = {
-    "id": 1,
-    "name": "Bàn 01",
-    "area_id": 1,
-    "status": "TRONG",
-}
 
 # Create and update take the same body. The status is derived by the system and cannot be set.
 TABLE_BODY = {
@@ -30,8 +26,12 @@ def get_tables():
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().tables.list(query)
-    return jsonify([EXAMPLE_TABLE]), 200
+    try:
+        # TODO: call get_services().tables.list(query)
+        return jsonify(get_services().tables.list(query)), 200
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid table data")
+        return error_response(message, status)
 
 
 @tables_bp.route('', methods=['POST'])
@@ -43,10 +43,17 @@ def create_table():
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().tables.create(data)
-    #   400 if the area does not exist
-    #   403 if the user is not a manager
-    return jsonify(EXAMPLE_TABLE), 201
+    try:
+        # TODO: call get_services().tables.create(data)
+        #   400 if the area does not exist
+        #   403 if the user is not a manager
+        table = get_services().tables.create(data)
+        return jsonify(table), 201
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid table data")
+        return error_response(message, status)
 
 
 @tables_bp.route('/<table_id>', methods=['PATCH'])
@@ -62,10 +69,17 @@ def update_table(table_id):
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().tables.update(table_id, data)
-    #   400 if the area does not exist
-    #   403 if the user is not a manager, 404 if the table does not exist
-    return jsonify({**EXAMPLE_TABLE, "id": table_id}), 200
+    try:
+        # TODO: call get_services().tables.update(table_id, data)
+        #   400 if the area does not exist
+        #   403 if the user is not a manager, 404 if the table does not exist
+        table = get_services().tables.update(table_id, data)
+        return jsonify(table), 200
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid table data")
+        return error_response(message, status)
 
 
 @tables_bp.route('/<table_id>', methods=['DELETE'])
@@ -77,7 +91,14 @@ def delete_table(table_id):
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().tables.delete(table_id)
-    #   403 if the user is not a manager, 404 if the table does not exist
-    #   409 if the table is referenced by orders
-    return "", 204
+    try:
+        # TODO: call get_services().tables.delete(table_id)
+        #   403 if the user is not a manager, 404 if the table does not exist
+        #   409 if the table is referenced by orders
+        get_services().tables.delete(table_id)
+        return "", 204
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid table data")
+        return error_response(message, status)

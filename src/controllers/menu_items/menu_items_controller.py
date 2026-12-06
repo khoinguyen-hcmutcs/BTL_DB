@@ -3,19 +3,12 @@ from flask import Blueprint, jsonify
 from controllers.validation import (
     boolean, id_list, identifier, money, parse_body, parse_query, path_id, string,
 )
+from repositories.db import RepositoryError
+from services import get_services
+from services.catalog_service import CatalogError, database_error
 from utils import error_response
 
 menu_items_bp = Blueprint('menu_items_bp', __name__, url_prefix='/api/menu-items')
-
-EXAMPLE_ITEM = {
-    "id": 1,
-    "name": "Phở bò tái",
-    "price": 55000,
-    "status": "DANG_BAN",
-    "group_ids": [1],
-    "is_side_dish": False,
-    "side_item_ids": [5, 6],
-}
 
 # Create and update take the same body.
 ITEM_BODY = {
@@ -43,8 +36,12 @@ def get_menu_items():
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().menu_items.list(query)
-    return jsonify([EXAMPLE_ITEM]), 200
+    try:
+        # TODO: call get_services().menu_items.list(query)
+        return jsonify(get_services().menu_items.list(query)), 200
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid menu item query")
+        return error_response(message, status)
 
 
 @menu_items_bp.route('', methods=['POST'])
@@ -56,10 +53,17 @@ def create_menu_item():
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().menu_items.create(data)
-    #   400 if a group or a side dish does not exist, or a side_item_ids entry is not a side dish
-    #   403 if the user is not a manager
-    return jsonify({**EXAMPLE_ITEM, "group_ids": [1, 3]}), 201
+    try:
+        # TODO: call get_services().menu_items.create(data)
+        #   400 if a group or a side dish does not exist, or a side_item_ids entry is not a side dish
+        #   403 if the user is not a manager
+        item = get_services().menu_items.create(data)
+        return jsonify(item), 201
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid menu item data")
+        return error_response(message, status)
 
 
 @menu_items_bp.route('/<item_id>', methods=['PATCH'])
@@ -77,10 +81,17 @@ def update_menu_item(item_id):
     if item_id in data["side_item_ids"]:
         return error_response("An item cannot be its own side dish", 400)
 
-    # TODO: call get_services().menu_items.update(item_id, data)
-    #   400 if a group or a side dish does not exist, or a side_item_ids entry is not a side dish
-    #   403 if the user is not a manager, 404 if the menu item does not exist
-    return jsonify({**EXAMPLE_ITEM, "id": item_id, "group_ids": [1, 3]}), 200
+    try:
+        # TODO: call get_services().menu_items.update(item_id, data)
+        #   400 if a group or a side dish does not exist, or a side_item_ids entry is not a side dish
+        #   403 if the user is not a manager, 404 if the menu item does not exist
+        item = get_services().menu_items.update(item_id, data)
+        return jsonify(item), 200
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid menu item data")
+        return error_response(message, status)
 
 
 @menu_items_bp.route('/<item_id>', methods=['DELETE'])
@@ -92,7 +103,14 @@ def delete_menu_item(item_id):
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().menu_items.delete(item_id)
-    #   403 if the user is not a manager, 404 if the menu item does not exist
-    #   409 if the item is used by an order
-    return "", 204
+    try:
+        # TODO: call get_services().menu_items.delete(item_id)
+        #   403 if the user is not a manager, 404 if the menu item does not exist
+        #   409 if the item is used by an order
+        get_services().menu_items.delete(item_id)
+        return "", 204
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid menu item data")
+        return error_response(message, status)

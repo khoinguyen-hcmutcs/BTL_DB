@@ -1,17 +1,12 @@
 from flask import Blueprint, jsonify
 
 from controllers.validation import boolean, identifier, parse_body, parse_query, path_id, string
+from repositories.db import RepositoryError
+from services import get_services
+from services.catalog_service import CatalogError, database_error
 from utils import error_response
 
 areas_bp = Blueprint('areas_bp', __name__, url_prefix='/api/areas')
-
-EXAMPLE_AREA = {
-    "id": 1,
-    "name": "Tầng trệt",
-    "manager_id": 2,
-    "is_virtual": False,
-    "table_count": 10,
-}
 
 # Create and update take the same body.
 AREA_BODY = {
@@ -32,8 +27,12 @@ def get_areas():
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().areas.list(query)
-    return jsonify([EXAMPLE_AREA]), 200
+    # Todo: call get_services().menu.
+    try:
+        return jsonify(get_services().areas.list(query)), 200
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid area data")
+        return error_response(message, status)
 
 
 @areas_bp.route('', methods=['POST'])
@@ -48,7 +47,14 @@ def create_area():
     # TODO: call get_services().areas.create(data)
     #   400 if manager_id is not a manager
     #   403 if the user is not a manager
-    return jsonify({**EXAMPLE_AREA, "table_count": 0}), 201
+    try:
+        area = get_services().areas.create(data)
+        return jsonify(area), 201
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid area data")
+        return error_response(message, status)
 
 
 @areas_bp.route('/<area_id>', methods=['PATCH'])
@@ -64,10 +70,17 @@ def update_area(area_id):
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().areas.update(area_id, data)
-    #   400 if manager_id is not a manager
-    #   403 if the user is not a manager, 404 if the area does not exist
-    return jsonify({**EXAMPLE_AREA, "id": area_id}), 200
+    try:
+        # TODO: call get_services().areas.update(area_id, data)
+        #   400 if manager_id is not a manager
+        #   403 if the user is not a manager, 404 if the area does not exist
+        area = get_services().areas.update(area_id, data)
+        return jsonify(area), 200
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid area data")
+        return error_response(message, status)
 
 
 @areas_bp.route('/<area_id>', methods=['DELETE'])
@@ -79,7 +92,14 @@ def delete_area(area_id):
     if err:
         return error_response(err, 400)
 
-    # TODO: call get_services().areas.delete(area_id)
-    #   403 if the user is not a manager, 404 if the area does not exist
-    #   409 if the area still has tables
-    return "", 204
+    try:
+        # TODO: call get_services().areas.delete(area_id)
+        #   403 if the user is not a manager, 404 if the area does not exist
+        #   409 if the area still has tables
+        get_services().areas.delete(area_id)
+        return "", 204
+    except CatalogError as err:
+        return error_response(err.message, err.status_code)
+    except RepositoryError as err:
+        message, status = database_error(err, "Invalid area data")
+        return error_response(message, status)

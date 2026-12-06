@@ -103,3 +103,31 @@ def call_procedure(name, args=()):
         raise _chuyen_loi(err) from err
     finally:
         conn.close()
+
+
+def run_query(sql, args=(), *, fetch="all", commit=False):
+    """Run one parameterized query; `fetch` is all, one, lastrowid, or rowcount."""
+    try:
+        conn = get_connection()
+    except pymysql.MySQLError as err:
+        raise _chuyen_loi(err) from err
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute(sql, args)
+            if fetch == "one":
+                result = cur.fetchone()
+            elif fetch == "lastrowid":
+                result = cur.lastrowid
+            elif fetch == "rowcount":
+                result = cur.rowcount
+            else:
+                result = list(cur.fetchall())
+        if commit:
+            conn.commit()
+        return result
+    except pymysql.MySQLError as err:
+        conn.rollback()
+        raise _chuyen_loi(err) from err
+    finally:
+        conn.close()
