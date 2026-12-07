@@ -7,6 +7,7 @@ A restaurant point-of-sale app backed by a MySQL database that runs in Docker.
 - [Docker Desktop](https://www.docker.com/products/docker-desktop/)
 - [MySQL Workbench](https://www.mysql.com/products/workbench/)
 - Python 3.10+ and `pip`
+- Node.js (recommend Node 22)
 
 ## 1. Start the database
 
@@ -16,21 +17,7 @@ Make sure Docker Desktop is running, then from the repository root:
 docker compose up -d
 ```
 
-This pulls the MySQL image, starts the container, and stores data in the `mysql-data` volume so it persists between restarts. On the first start, MySQL automatically runs `src/repositories/schema.sql`, which creates the `restaurant_db` database and all tables.
-
-Check that the container is healthy with:
-
-```bash
-docker compose ps
-```
-
-Useful commands:
-
-| Command | Purpose |
-| --- | --- |
-| `docker compose stop` | Stop the database (data is kept) |
-| `docker compose down` | Remove the container (data is kept) |
-| `docker compose down -v` | Remove the container **and delete all data** |
+This pulls the MySQL image, starts the container, and stores data in the `mysql-data` volume so it persists between restarts. On the first start, MySQL automatically runs `src/repositories/schema.sql`, which creates the database. Then it populates the database using `src/repositories/seed.sql`.
 
 ## 2. Connect with MySQL Workbench
 
@@ -47,7 +34,7 @@ Useful commands:
 3. Click **Test Connection**, then **OK**.
 4. Open the connection and confirm that `restaurant_db` appears under *Schemas*.
 
-> The root user has no password. This setup is for local development only.
+> The root user has no password.
 
 ## 3. Applying schema changes
 
@@ -69,3 +56,19 @@ python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+## 5. Run Backend
+
+```bash
+python src/server.py
+```
+
+## 6. Run Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173` (or the address Vite shows in terminal). Existing users can be seen in `src\repositories\seed.sql`, all with password: password123.

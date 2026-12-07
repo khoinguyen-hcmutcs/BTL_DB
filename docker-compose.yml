@@ -11,6 +11,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - ./src/repositories/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - ./src/repositories/seed.sql:/docker-entrypoint-initdb.d/seed.sql:ro
     networks:
       - public
     healthcheck:
